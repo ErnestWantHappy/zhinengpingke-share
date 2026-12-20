@@ -1,0 +1,27 @@
+# 审核模板，未在生产服务器安装或运行。
+[Unit]
+Description=Independent Teaching Review API
+After=network-online.target
+
+[Service]
+Type=simple
+User=teaching-review
+Group=teaching-review
+WorkingDirectory=/opt/teaching-review/current/apps/api
+EnvironmentFile=/etc/teaching-review/review.env
+ExecStart=/usr/bin/node dist/main.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/teaching-review
+UMask=0077
+MemoryMax=768M
+CPUQuota=100%
+TasksMax=80
+
+[Install]
+WantedBy=multi-user.target

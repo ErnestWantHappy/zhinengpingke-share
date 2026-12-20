@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.data/
+.local/
+.backups/
+.data-restore*/
+test-results/
+playwright-report/
+*.log
+!docs/evidence/*.log
+*.tsbuildinfo

@@ -1,0 +1,26 @@
+# 仅供审核：须专项授权后由管理员安装到独立站点；不替换既有平台配置。
+server {
+    listen 443 ssl;
+    server_name review.example.invalid;
+    ssl_certificate /etc/teaching-review/tls/fullchain.pem;
+    ssl_certificate_key /etc/teaching-review/tls/privkey.pem;
+    root /opt/teaching-review/current/apps/web/dist;
+    index index.html;
+    client_max_body_size 100m;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy same-origin always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'" always;
+    location / { try_files $uri $uri/ /index.html; }
+    location /api/ {
+        proxy_pass http://127.0.0.1:3100;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 3700s;
+        proxy_send_timeout 120s;
+        proxy_request_buffering on;
+    }
+    location ~ /\. { deny all; }
+}

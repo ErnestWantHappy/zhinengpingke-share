@@ -1,0 +1,55 @@
+import { test, expect } from "@playwright/test";
+
+test("课堂分区、跨学科选择、直接文件选择与 ima 多选用途（合成接口）", async ({ page }, info) => {
+  const login = await page.request.post("/api/auth/login", { headers: { Origin: "http://127.0.0.1:5174" }, data: { username: "fixture_researcher", password: "FixtureReport1234" } });
+  expect(login.ok()).toBeTruthy();
+  await page.goto("/lessons?new=1");
+  const subject = page.getByRole("combobox", { name: "学科 *", exact: true });
+  await expect(subject).toHaveValue("信息科技");
+  await subject.selectOption("物理");
+  const created = await page.request.post("/api/lessons", { headers: { Origin: "http://127.0.0.1:5174" }, data: { teacher: "合成教师", subject: "物理", title: "课堂材料交互验收", date: "2026-10-19", sourceType: "transcript" } });
+  expect(created.ok()).toBeTruthy();
+  const lesson = await created.json();
+  await page.goto(`/lessons/${lesson.id}?tab=record`);
+  await expect(page.getByRole("heading", { name: "课堂实录", exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "参考材料", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "本课参考材料（可选）" })).toBeVisible();
+  await page.getByRole("tab", { name: "课堂实录", exact: true }).click();
+  await expect(page.getByText("选择本地文件", { exact: true })).toHaveCount(0);
+  const picker = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "上传已有逐字稿", exact: true }).click();
+  await (await picker).setFiles({ name: "课堂逐字稿.txt", mimeType: "text/plain", buffer: Buffer.from("这是交互验收的课堂实录，仅用于合成测试。") });
+  await expect.poll(async () => (await (await page.request.get("/api/bootstrap")).json()).lessons.find((l: any) => l.id === lesson.id)?.transcript).toContain("合成测试");
+  await page.goto(`/lessons/${lesson.id}?tab=record`);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy();
+  await page.screenshot({ path: `docs/evidence/classroom-materials-${info.project.name}.png`, fullPage: true });
+  await page.route("**/api/bootstrap", async (route) => {
+    const response = await route.fetch(); const data = await response.json(); data.capabilities.ima = true;
+    data.tasks.push({ id: "67d76925-2e68-4ead-a9a4-a1e6d2c19778", lessonId: lesson.id, kind: "asr", status: "running", stage: "识别中", created: new Date(Date.now() - 90000).toISOString(), completedParts: 3, totalParts: 20, progress: 34 });
+    await route.fulfill({ json: data });
+  });
+  await page.goto(`/lessons/${lesson.id}?tab=record`);
+  await expect(page.getByRole("heading", { name: /语音转写/ })).toBeVisible();
+  await expect(page.getByText("已识别 3 / 20 段")).toBeVisible();
+  await expect(page.getByText(/已耗时 1分/)).toBeVisible();
+  await page.screenshot({ path: `docs/evidence/asr-progress-${info.project.name}.png`, fullPage: true });
+  await page.route("**/api/ima/libraries", (route) => route.fulfill({ json: [{ id: "mock-library", name: "合成知识库" }] }));
+  await page.route("**/api/ima/files?*", (route) => route.fulfill({ json: [{ id: "one", name: "教案.txt", kind: "transcript" }, { id: "two", name: "教材.txt", kind: "transcript" }] }));
+  const imported: any[] = [];
+  await page.route("**/api/ima/import", async (route) => {
+    const body = route.request().postDataJSON(); imported.push(body);
+    await route.fulfill(body.remoteId === "two" ? { status: 422, json: { message: "合成解析失败" } } : { json: { id: "saved" } });
+  });
+  await page.goto(`/ima?lessonId=${lesson.id}`);
+  await expect(page.getByRole("combobox", { name: "本人知识库", exact: true })).toHaveValue("mock-library");
+  await page.getByRole("combobox", { name: "保存用途", exact: true }).selectOption("reference");
+  await page.getByRole("button", { name: "全选可见文件" }).click();
+  await page.getByRole("button", { name: "保存 2 份资料到课堂" }).click();
+  await expect(page.getByText("教案.txt：已保存到课堂")).toBeVisible();
+  await expect(page.getByText("教材.txt：合成解析失败")).toBeVisible();
+  expect(imported).toHaveLength(2);
+  expect(imported.every((b) => b.lessonId === lesson.id && b.purpose === "reference")).toBeTruthy();
+  await expect(page.getByRole("button", { name: "保存 1 份资料到课堂" })).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy();
+  await page.screenshot({ path: `docs/evidence/ima-multiselect-${info.project.name}.png`, fullPage: true });
+});
